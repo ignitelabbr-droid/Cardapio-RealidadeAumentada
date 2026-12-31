@@ -365,12 +365,36 @@ function launchQuickLook() {
 function launchSceneViewer() {
   const model = currentModel();
   if (!model) return false;
-  const file = encodeURIComponent(assetUrl(model));
+  const cleanUrl = assetUrl(model).split('?')[0];
+  const file = encodeURIComponent(cleanUrl);
   const title = encodeURIComponent(current.name);
-  const fallback = encodeURIComponent(location.href);
-  const intent = `intent://arvr.google.com/scene-viewer/1.0?file=${file}&mode=ar_only&title=${title}&resizable=false#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${fallback};end;`;
-  location.href = intent;
+  const fallbackHash = '#ar-no-sceneviewer';
+  const fallbackUrl = location.href.split('#')[0] + fallbackHash;
+  const intent = `intent://arvr.google.com/scene-viewer/1.2?file=${file}&mode=ar_preferred&title=${title}&resizable=false#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end;`;
+
+  const onHash = () => {
+    if (location.hash === fallbackHash) {
+      history.replaceState(null, '', location.pathname + location.search + '#' + (current?.id || ''));
+      $('#ar-no-arcore').showModal();
+    }
+  };
+  addEventListener('hashchange', onHash, { once: true });
+
+  const a = document.createElement('a');
+  a.href = intent;
+  a.style.display = 'none';
+  document.body.append(a);
+  a.click();
+  setTimeout(() => a.remove(), 1000);
   return true;
+}
+
+const fallbackCamBtn = $('#ar-fallback-cam');
+if (fallbackCamBtn) {
+  fallbackCamBtn.onclick = () => {
+    $('#ar-no-arcore').close();
+    startCameraOverlay(current);
+  };
 }
 
 async function startAR() {
@@ -394,10 +418,12 @@ async function startAR() {
         toast('Libere a permissão da câmera no navegador para ver o prato na mesa');
         return;
       }
-      console.warn('WebXR falhou, abrindo Google Scene Viewer:', err);
+      console.warn('WebXR falhou, abrindo aviso/Scene Viewer:', err);
       openDish(dish, { push: false });
       if (/Android/i.test(navigator.userAgent)) {
-        launchSceneViewer();
+        arMode = 'sceneviewer';
+        $('#ar-intro-note').textContent = 'Toque em "Abrir câmera" para iniciar o visualizador de RA do Google na sua mesa.';
+        $('#ar-intro').showModal();
         return;
       }
       await startCameraOverlay(dish);
