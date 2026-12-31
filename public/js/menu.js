@@ -195,30 +195,27 @@ function openDish(d, { push = true } = {}) {
       el('span', {}, o.label, o.price ? el('em', {}, (o.price > 0 ? '+' : '−') + price(Math.abs(o.price))) : null)))))));
   $('#ar-cta').hidden = !d.model;
   dlg.querySelector('.media-switch').hidden = !has3D(d);
-  setView('photo');
+  syncModelViewer();
+  setView(has3D(d) ? '3d' : 'photo');
   update();
   if (!dlg.open) dlg.showModal();
   $('#dish-scroll').scrollTop = 0;
   if (push) history.pushState({ dish: d.id }, '', '#' + d.id);
-  // deixa pronto para abrir a câmera rápido
-  if (d.model && arMode === 'webxr') loadAR();
-  else if (d.model && arMode !== 'none') loadViewer();
 }
 
-// visualizador 3D (só carrega quando o cliente pede)
-let viewerReady, mv, sfFrame;
-function loadViewer() {
-  viewerReady ??= import('../vendor/model-viewer.min.js').then(() => {
-    mv = el('model-viewer', {
-      'camera-controls': true, 'touch-action': 'pan-y', 'auto-rotate': true, 'auto-rotate-delay': 800, 'rotation-per-second': '20deg',
-      'shadow-intensity': 1, 'shadow-softness': 0.9, exposure: 1.05, 'environment-image': 'neutral', 'interaction-prompt': 'none',
-      'camera-orbit': '20deg 62deg auto', 'min-camera-orbit': 'auto 0deg auto', 'max-camera-orbit': 'auto 85deg auto',
-      ar: true, 'ar-modes': 'webxr scene-viewer quick-look', 'ar-scale': 'fixed', 'ar-placement': 'floor',
-    });
-    $('#d-3d').append(mv);
-    return mv;
+// visualizador 3D (<model-viewer> nativo já no DOM, igual ao fluxo oficial Scene Viewer / Quick Look)
+const mv = $('#d-mv');
+let sfFrame;
+if (mv) {
+  mv.addEventListener('ar-status', (ev) => {
+    if (ev.detail?.status === 'failed' && current) {
+      console.warn('AR nativo do model-viewer falhou, abrindo Modo Mesa Livre');
+      runGyroAR(current);
+    }
   });
-  return viewerReady;
+}
+function loadViewer() {
+  return customElements.whenDefined('model-viewer').then(() => mv);
 }
 function stopSketchfab() {
   if (sfFrame) {
@@ -226,12 +223,22 @@ function stopSketchfab() {
     sfFrame.removeAttribute('src');
   }
 }
+function syncModelViewer() {
+  if (!mv || !current) return mv;
+  const model = currentModel();
+  if (!model) return mv;
+  const src = assetUrl(model);
+  if (mv.getAttribute('src') !== src) mv.src = src;
+  const usdz = currentUsdz();
+  if (usdz) mv.setAttribute('ios-src', assetUrl(usdz));
+  else mv.removeAttribute('ios-src');
+  if (current.image) mv.setAttribute('poster', assetUrl(current.image));
+  mv.alt = `Modelo 3D de ${current.name}`;
+  return mv;
+}
 async function loadModelViewer() {
-  const m = await loadViewer();
-  const src = assetUrl(currentModel());
-  if (m.getAttribute('src') !== src) m.src = src;
-  m.alt = `Modelo 3D de ${current.name}`;
-  return m;
+  await loadViewer();
+  return syncModelViewer();
 }
 async function show3D() {
   const sf = currentSketchfab();
@@ -258,8 +265,8 @@ async function show3D() {
     return;
   }
   stopSketchfab();
-  const m = await loadModelViewer();
-  m.hidden = false;
+  syncModelViewer();
+  if (mv) mv.hidden = false;
 }
 function setView(v) {
   view = v;
@@ -314,21 +321,27 @@ const NOTES = {
   sceneviewer: 'Aponte a câmera para a mesa e toque na tela para colocar o prato em tamanho real com sombra.',
 };
 
-$('#ar-cta').onclick = async () => {
+$('#ar-cta').onclick = () => {
   if (currentSketchfab()) {
-    if (arIntroSeen) return startCameraOverlay(current);
-    $('#ar-intro-note').textContent = 'A câmera vai abrir com o prato em 3D por cima da mesa. Arraste para girar e use dois dedos para ajustar o tamanho.';
-    $('#ar-intro').showModal();
+    startCameraOverlay(current);
     return;
   }
-  const mode = await arReady;
-  if (mode === 'none') return showQR();
-  if ((mode === 'webxr' || mode === 'sceneviewer') && arIntroSeen) return startAR();
-  $('#ar-intro-note').textContent = NOTES[mode];
-  if (mode === 'webxr') { loadAR(); fetch(assetUrl(currentModel())).catch(() => {}); }
-  else if (mode === 'sceneviewer') { loadGyroAR(); fetch(assetUrl(currentModel())).catch(() => {}); }
-  else loadModelViewer();
-  $('#ar-intro').showModal();
+  // Garante que o <model-viewer> esteja sincronizado e visível
+  syncModelViewer();
+  // iPhone / iPad: dispara Apple AR Quick Look nativo de forma 100% síncrona
+  if (isIOS() && launchQuickLook()) return;
+  // Android / dispositivos com AR nativo (Google Scene Viewer / ARCore / WebXR): dispara síncrono no gesto do toque
+  if (mv && mv.canActivateAR) {
+    mv.activateAR();
+    return;
+  }
+  // Android sem ARCore ou fallback: abre Modo Mesa Livre (Giroscópio + Sombra Real)
+  if (/Android/i.test(navigator.userAgent) || isIOS()) {
+    runGyroAR(current);
+    return;
+  }
+  // Computador: mostra QR Code (com opção de testar webcam)
+  showQR();
 };
 $('#how-btn').onclick = async () => {
   const mode = await arReady;

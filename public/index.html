@@ -104,7 +104,33 @@
     <div class="dish-scroll" id="dish-scroll">
       <div class="media" id="media">
         <img class="media-photo" id="d-photo" alt="">
-        <div class="media-3d" id="d-3d" hidden></div>
+        <div class="media-3d" id="d-3d" hidden>
+          <model-viewer
+            id="d-mv"
+            ar
+            ar-modes="scene-viewer webxr quick-look"
+            ar-scale="fixed"
+            ar-placement="floor"
+            camera-controls
+            touch-action="pan-y"
+            auto-rotate
+            auto-rotate-delay="600"
+            rotation-per-second="20deg"
+            shadow-intensity="1"
+            shadow-softness="0.9"
+            exposure="1.05"
+            environment-image="neutral"
+            interaction-prompt="none"
+            camera-orbit="20deg 62deg auto"
+            min-camera-orbit="auto 0deg auto"
+            max-camera-orbit="auto 85deg auto"
+          >
+            <button slot="ar-button" id="mv-ar-btn" class="mv-ar-btn" type="button">
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Zm0 2.2 5.8 3.3L12 11.8 6.2 8.5 12 5.2ZM6 10.2l5 2.8v5.6l-5-2.8v-5.6Zm7 8.4V13l5-2.8v5.6l-5 2.8Z" fill="currentColor"/></svg>
+              <span>Ver na mesa</span>
+            </button>
+          </model-viewer>
+        </div>
         <button class="round-btn d-close" data-close aria-label="Fechar">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
@@ -205,6 +231,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="vendor/model-viewer.min.js"></script>
   <script type="module" src="js/menu.js"></script>
 </body>
 </html>
