@@ -161,9 +161,13 @@ const unitPrice = () => current.price + selectedOptions().reduce((s, o) => s + (
 const currentModel = () => selectedOptions().find((o) => o.model)?.model || current.model;
 const currentSketchfab = () => selectedOptions().find((o) => o.sketchfab)?.sketchfab || current.sketchfab || '';
 const has3D = (d = current) => !!(d?.model || d?.sketchfab);
-const sketchfabUrl = (v) => /^https?:/.test(v)
-  ? v
-  : `https://sketchfab.com/models/${v}/embed?autostart=1&ui_theme=dark&ui_infos=0&ui_watermark_link=0`;
+const sketchfabUrl = (v, { transparent = false } = {}) => {
+  const base = /^https?:/.test(v) ? v.split('?')[0] : `https://sketchfab.com/models/${v}/embed`;
+  const params = transparent
+    ? 'autostart=1&transparent=1&ui_infos=0&ui_controls=0&ui_stop=0&ui_watermark=0&ui_watermark_link=0&ui_hint=0&ui_annotations=0&ui_help=0&ui_settings=0&ui_vr=0&ui_fullscreen=0'
+    : 'autostart=1&ui_theme=dark&ui_infos=0&ui_watermark_link=0';
+  return `${base}?${params}`;
+};
 
 function update() {
   $('#qty').textContent = qty;
@@ -309,6 +313,12 @@ const NOTES = {
 };
 
 $('#ar-cta').onclick = async () => {
+  if (currentSketchfab()) {
+    if (arIntroSeen) return startCameraOverlay(current);
+    $('#ar-intro-note').textContent = 'A câmera vai abrir com o prato em 3D por cima da mesa. Arraste para girar e use dois dedos para ajustar o tamanho.';
+    $('#ar-intro').showModal();
+    return;
+  }
   const mode = await arReady;
   if (mode === 'none') return showQR();
   if (mode === 'webxr' && arIntroSeen) return startAR();
@@ -334,6 +344,10 @@ $('#ar-start').onclick = () => {
 };
 
 async function startAR() {
+  if (currentSketchfab()) {
+    await startCameraOverlay(current);
+    return;
+  }
   const mode = arMode;
   if (mode === 'webxr') {
     const dish = current;
@@ -394,7 +408,8 @@ async function startCameraOverlay(dish) {
   }
 
   keepHash = true; closeDish(); keepHash = false;
-  await loadViewer();
+  const sf = currentSketchfab();
+  if (!sf) await loadViewer();
 
   const wrap = document.createElement('div');
   wrap.className = 'cam-ar';
@@ -413,19 +428,33 @@ async function startCameraOverlay(dish) {
   video.srcObject = stream;
   video.play().catch(() => {});
 
-  const camMv = el('model-viewer', {
-    src: assetUrl(currentModel()),
-    alt: `Modelo 3D de ${dish.name}`,
-    'camera-controls': true,
-    'touch-action': 'none',
-    'shadow-intensity': 1,
-    'shadow-softness': 0.9,
-    exposure: 1.05,
-    'environment-image': 'neutral',
-    'interaction-prompt': 'none',
-    'camera-orbit': '20deg 62deg auto',
-  });
-  wrap.querySelector('.cam-ar-stage').append(camMv);
+  const stage = wrap.querySelector('.cam-ar-stage');
+  if (sf) {
+    const iframe = document.createElement('iframe');
+    iframe.className = 'cam-ar-iframe';
+    iframe.title = `Modelo 3D de ${dish.name}`;
+    iframe.frameBorder = '0';
+    iframe.setAttribute('allowtransparency', 'true');
+    iframe.allowFullscreen = true;
+    iframe.allow = 'autoplay; fullscreen; xr-spatial-tracking';
+    iframe.setAttribute('xr-spatial-tracking', '');
+    iframe.src = sketchfabUrl(sf, { transparent: true });
+    stage.append(iframe);
+  } else {
+    const camMv = el('model-viewer', {
+      src: assetUrl(currentModel()),
+      alt: `Modelo 3D de ${dish.name}`,
+      'camera-controls': true,
+      'touch-action': 'none',
+      'shadow-intensity': 1,
+      'shadow-softness': 0.9,
+      exposure: 1.05,
+      'environment-image': 'neutral',
+      'interaction-prompt': 'none',
+      'camera-orbit': '20deg 62deg auto',
+    });
+    stage.append(camMv);
+  }
   document.body.append(wrap);
 
   wrap.querySelector('.cam-ar-close').onclick = () => {
