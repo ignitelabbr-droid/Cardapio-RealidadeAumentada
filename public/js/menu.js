@@ -159,6 +159,7 @@ function selectedOptions() {
 }
 const unitPrice = () => current.price + selectedOptions().reduce((s, o) => s + (o.price || 0), 0);
 const currentModel = () => selectedOptions().find((o) => o.model)?.model || current.model;
+const currentUsdz = () => selectedOptions().find((o) => o.usdz)?.usdz || current.usdz || '';
 const currentSketchfab = () => selectedOptions().find((o) => o.sketchfab)?.sketchfab || current.sketchfab || '';
 const has3D = (d = current) => !!(d?.model || d?.sketchfab);
 const sketchfabUrl = (v, { transparent = false } = {}) => {
@@ -343,11 +344,43 @@ $('#ar-start').onclick = () => {
   startAR();
 };
 
+function launchQuickLook() {
+  const usdz = currentUsdz();
+  if (!usdz) return false;
+  const a = document.createElement('a');
+  a.rel = 'ar';
+  const url = assetUrl(usdz);
+  const title = encodeURIComponent(current.name);
+  const sub = encodeURIComponent(price(unitPrice()));
+  a.href = `${url}#allowsContentScaling=0&callToAction=${encodeURIComponent('Ver no cardápio')}&checkoutTitle=${title}&checkoutSubtitle=${sub}`;
+  const img = document.createElement('img');
+  img.width = 1; img.height = 1;
+  a.append(img);
+  document.body.append(a);
+  a.click();
+  setTimeout(() => a.remove(), 1000);
+  return true;
+}
+
+function launchSceneViewer() {
+  const model = currentModel();
+  if (!model) return false;
+  const file = encodeURIComponent(assetUrl(model));
+  const title = encodeURIComponent(current.name);
+  const fallback = encodeURIComponent(location.href);
+  const intent = `intent://arvr.google.com/scene-viewer/1.0?file=${file}&mode=ar_only&title=${title}&resizable=false#Intent;scheme=https;package=com.google.android.googlequicksearchbox;action=android.intent.action.VIEW;S.browser_fallback_url=${fallback};end;`;
+  location.href = intent;
+  return true;
+}
+
 async function startAR() {
   if (currentSketchfab()) {
     await startCameraOverlay(current);
     return;
   }
+  // iPhone / iPad: abre Apple AR Quick Look nativo de forma síncrona (igual ao ARKit nativo)
+  if (isIOS() && launchQuickLook()) return;
+
   const mode = arMode;
   if (mode === 'webxr') {
     const dish = current;
@@ -361,17 +394,24 @@ async function startAR() {
         toast('Libere a permissão da câmera no navegador para ver o prato na mesa');
         return;
       }
-      console.warn('WebXR falhou, abrindo câmera interativa:', err);
+      console.warn('WebXR falhou, abrindo Google Scene Viewer:', err);
+      openDish(dish, { push: false });
+      if (/Android/i.test(navigator.userAgent)) {
+        launchSceneViewer();
+        return;
+      }
       await startCameraOverlay(dish);
     }
     return;
   }
+  if (/Android/i.test(navigator.userAgent) && launchSceneViewer()) return;
   return nativeAR();
 }
 async function nativeAR() {
   const dish = current;
   try {
     const m = await loadModelViewer();
+    if (currentUsdz()) m.setAttribute('ios-src', assetUrl(currentUsdz()));
     if (m.canActivateAR) {
       m.activateAR();
       return;
