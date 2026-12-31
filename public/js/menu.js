@@ -159,6 +159,11 @@ function selectedOptions() {
 }
 const unitPrice = () => current.price + selectedOptions().reduce((s, o) => s + (o.price || 0), 0);
 const currentModel = () => selectedOptions().find((o) => o.model)?.model || current.model;
+const currentSketchfab = () => selectedOptions().find((o) => o.sketchfab)?.sketchfab || current.sketchfab || '';
+const has3D = (d = current) => !!(d?.model || d?.sketchfab);
+const sketchfabUrl = (v) => /^https?:/.test(v)
+  ? v
+  : `https://sketchfab.com/models/${v}/embed?autostart=1&ui_theme=dark&ui_infos=0&ui_watermark_link=0`;
 
 function update() {
   $('#qty').textContent = qty;
@@ -184,7 +189,7 @@ function openDish(d, { push = true } = {}) {
       el('input', { type: v.multiple ? 'checkbox' : 'radio', name: 'v' + vi, value: oi, checked: !v.multiple && oi === 0, onchange: update }),
       el('span', {}, o.label, o.price ? el('em', {}, (o.price > 0 ? '+' : '−') + price(Math.abs(o.price))) : null)))))));
   $('#ar-cta').hidden = !d.model;
-  dlg.querySelector('.media-switch').hidden = !d.model;
+  dlg.querySelector('.media-switch').hidden = !has3D(d);
   setView('photo');
   update();
   if (!dlg.open) dlg.showModal();
@@ -196,7 +201,7 @@ function openDish(d, { push = true } = {}) {
 }
 
 // visualizador 3D (só carrega quando o cliente pede)
-let viewerReady, mv;
+let viewerReady, mv, sfFrame;
 function loadViewer() {
   viewerReady ??= import('../vendor/model-viewer.min.js').then(() => {
     mv = el('model-viewer', {
@@ -210,11 +215,46 @@ function loadViewer() {
   });
   return viewerReady;
 }
-async function show3D() {
+function stopSketchfab() {
+  if (sfFrame) {
+    sfFrame.hidden = true;
+    sfFrame.removeAttribute('src');
+  }
+}
+async function loadModelViewer() {
   const m = await loadViewer();
   const src = assetUrl(currentModel());
   if (m.getAttribute('src') !== src) m.src = src;
   m.alt = `Modelo 3D de ${current.name}`;
+  return m;
+}
+async function show3D() {
+  const sf = currentSketchfab();
+  if (sf) {
+    if (mv) mv.hidden = true;
+    if (!sfFrame) {
+      sfFrame = document.createElement('iframe');
+      sfFrame.className = 'sketchfab-frame';
+      sfFrame.frameBorder = '0';
+      sfFrame.allowFullscreen = true;
+      sfFrame.setAttribute('mozallowfullscreen', 'true');
+      sfFrame.setAttribute('webkitallowfullscreen', 'true');
+      sfFrame.allow = 'autoplay; fullscreen; xr-spatial-tracking';
+      sfFrame.setAttribute('xr-spatial-tracking', '');
+      sfFrame.setAttribute('execution-while-out-of-viewport', '');
+      sfFrame.setAttribute('execution-while-not-rendered', '');
+      sfFrame.setAttribute('web-share', '');
+      $('#d-3d').append(sfFrame);
+    }
+    const url = sketchfabUrl(sf);
+    sfFrame.title = `Modelo 3D de ${current.name}`;
+    sfFrame.hidden = false;
+    if (sfFrame.getAttribute('src') !== url) sfFrame.src = url;
+    return;
+  }
+  stopSketchfab();
+  const m = await loadModelViewer();
+  m.hidden = false;
 }
 function setView(v) {
   view = v;
@@ -222,6 +262,7 @@ function setView(v) {
   $('#d-photo').hidden = v !== 'photo';
   $('#d-3d').hidden = v !== '3d';
   if (v === '3d') show3D();
+  else stopSketchfab();
 }
 for (const b of dlg.querySelectorAll('[data-view]')) b.onclick = () => setView(b.dataset.view);
 
@@ -241,6 +282,7 @@ for (const d of document.querySelectorAll('dialog')) {
 let keepHash = false;
 dlg.addEventListener('close', () => {
   mv?.pause?.();
+  stopSketchfab();
   if (!keepHash && location.hash) history.replaceState(null, '', location.pathname + location.search);
 });
 addEventListener('popstate', () => { if (dlg.open) { keepHash = true; dlg.close(); keepHash = false; } });
@@ -271,7 +313,7 @@ $('#ar-cta').onclick = async () => {
   if (mode === 'none') return showQR();
   if (mode === 'webxr' && arIntroSeen) return startAR();
   $('#ar-intro-note').textContent = NOTES[mode];
-  if (mode !== 'webxr') loadViewer().then(show3D);
+  if (mode !== 'webxr') loadModelViewer();
   else fetch(assetUrl(currentModel())).catch(() => {}); // já baixa o modelo enquanto o cliente lê
   $('#ar-intro').showModal();
 };
@@ -315,8 +357,8 @@ async function startAR() {
   return nativeAR();
 }
 async function nativeAR() {
-  await show3D();
-  if (mv.canActivateAR) mv.activateAR();
+  const m = await loadModelViewer();
+  if (m.canActivateAR) m.activateAR();
   else toast('Seu celular não abriu a câmera. Tente pelo Chrome ou Safari.');
 }
 
