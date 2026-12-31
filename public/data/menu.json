@@ -71,8 +71,8 @@
      "withFries": true
     }
    },
-   "model": "models/x-burger.glb?v=2",
-   "usdz": "models/x-burger.usdz?v=2",
+   "model": "models/x-burger-v2.glb",
+   "usdz": "models/x-burger-v2.usdz",
    "image": "img/fotos/x-burger.webp",
    "variants": [
     {

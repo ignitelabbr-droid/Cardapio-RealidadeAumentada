@@ -228,10 +228,13 @@ export async function startGyroAR({ modelUrl, name, onEnd }) {
   scene.add(dish);
 
   reticle = createReticle(radius * 1.15);
+  reticle.visible = false;
   scene.add(reticle);
 
-  state = 'aim';
-  hint.textContent = 'Aponte para a mesa e toque na tela para colocar o prato';
+  // Spawna automaticamente em cima da mesa assim que o modelo carrega (sem exigir toque)
+  const initialPt = new THREE.Vector3(0, 0, -0.45);
+  getTablePoint(0, 0, initialPt);
+  placeDishAt(initialPt);
 
   function getTablePoint(ndcX, ndcY, out) {
     raycaster.setFromCamera({ x: ndcX, y: ndcY }, camera);

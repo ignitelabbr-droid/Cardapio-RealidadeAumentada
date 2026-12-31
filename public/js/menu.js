@@ -326,18 +326,21 @@ $('#ar-cta').onclick = () => {
     startCameraOverlay(current);
     return;
   }
-  // Garante que o <model-viewer> esteja sincronizado e visível
+  // Garante que o <model-viewer> esteja sincronizado
   syncModelViewer();
-  // iPhone / iPad: dispara Apple AR Quick Look nativo de forma 100% síncrona
+  // iPhone / iPad: dispara Apple AR Quick Look nativo (pousa automático na mesa)
   if (isIOS() && launchQuickLook()) return;
-  // Android / dispositivos com AR nativo (Google Scene Viewer / ARCore / WebXR): dispara síncrono no gesto do toque
-  if (mv && mv.canActivateAR) {
-    mv.activateAR();
+  // Android: SEMPRE tenta Google ARCore / Scene Viewer nativo primeiro (pousa automático na mesa)
+  if (/Android/i.test(navigator.userAgent)) {
+    if (mv && mv.canActivateAR) {
+      mv.activateAR();
+    } else {
+      launchSceneViewer();
+    }
     return;
   }
-  // Android sem ARCore ou fallback: abre Modo Mesa Livre (Giroscópio + Sombra Real)
-  if (/Android/i.test(navigator.userAgent) || isIOS()) {
-    runGyroAR(current);
+  if (mv && mv.canActivateAR) {
+    mv.activateAR();
     return;
   }
   // Computador: mostra QR Code (com opção de testar webcam)
