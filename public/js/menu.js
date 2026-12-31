@@ -301,8 +301,9 @@ async function arSupport() {
   if (/Android/i.test(navigator.userAgent)) return 'sceneviewer';
   return 'none';
 }
-let arMode = 'none', arModule, arMod = null;
+let arMode = 'none', arModule, arMod = null, gyroModule, gyroMod = null;
 const loadAR = () => (arModule ??= import('./ar.js').then((m) => (arMod = m)));
+const loadGyroAR = () => (gyroModule ??= import('./ar-gyro.js').then((m) => (gyroMod = m)));
 const arReady = arSupport().then((m) => { arMode = m; return m; });
 let arIntroSeen = false;
 try { arIntroSeen = sessionStorage.getItem('cardapio3d.arIntro') === '1'; } catch { /* sem storage */ }
@@ -310,7 +311,7 @@ try { arIntroSeen = sessionStorage.getItem('cardapio3d.arIntro') === '1'; } catc
 const NOTES = {
   webxr: 'A câmera mostra a porcentagem da leitura e para onde mover. Quando chegar a 100%, o prato aparece sozinho.',
   quicklook: 'No iPhone, a câmera da Apple mostra as instruções. Mova devagar até o prato aparecer na mesa.',
-  sceneviewer: 'O Android vai abrir a câmera. Mova devagar até o prato aparecer na mesa.',
+  sceneviewer: 'Aponte a câmera para a mesa e toque na tela para colocar o prato em tamanho real com sombra.',
 };
 
 $('#ar-cta').onclick = async () => {
@@ -322,10 +323,11 @@ $('#ar-cta').onclick = async () => {
   }
   const mode = await arReady;
   if (mode === 'none') return showQR();
-  if (mode === 'webxr' && arIntroSeen) return startAR();
+  if ((mode === 'webxr' || mode === 'sceneviewer') && arIntroSeen) return startAR();
   $('#ar-intro-note').textContent = NOTES[mode];
-  if (mode !== 'webxr') loadModelViewer();
-  else fetch(assetUrl(currentModel())).catch(() => {}); // já baixa o modelo enquanto o cliente lê
+  if (mode === 'webxr') { loadAR(); fetch(assetUrl(currentModel())).catch(() => {}); }
+  else if (mode === 'sceneviewer') { loadGyroAR(); fetch(assetUrl(currentModel())).catch(() => {}); }
+  else loadModelViewer();
   $('#ar-intro').showModal();
 };
 $('#how-btn').onclick = async () => {
@@ -397,6 +399,28 @@ if (fallbackCamBtn) {
   };
 }
 
+async function runGyroAR(dish) {
+  const { startGyroAR } = gyroMod || await loadGyroAR();
+  try {
+    keepHash = true; closeDish(); keepHash = false;
+    await startGyroAR({
+      modelUrl: assetUrl(currentModel()),
+      name: dish.name,
+      onEnd: () => openDish(dish, { push: false }),
+    });
+  } catch (err) {
+    openDish(dish, { push: false });
+    if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+      toast('Permissão da câmera negada. Libere a câmera nas configurações do navegador.');
+    } else if (err?.name === 'NotFoundError') {
+      toast('Nenhuma câmera encontrada neste aparelho.');
+    } else {
+      console.warn('GyroAR falhou:', err);
+      toast('Não foi possível abrir a câmera. Verifique as permissões no navegador.');
+    }
+  }
+}
+
 async function startAR() {
   if (currentSketchfab()) {
     await startCameraOverlay(current);
@@ -418,20 +442,13 @@ async function startAR() {
         toast('Libere a permissão da câmera no navegador para ver o prato na mesa');
         return;
       }
-      console.warn('WebXR falhou, abrindo aviso/Scene Viewer:', err);
-      openDish(dish, { push: false });
-      if (/Android/i.test(navigator.userAgent)) {
-        arMode = 'sceneviewer';
-        $('#ar-intro-note').textContent = 'Toque em "Abrir câmera" para iniciar o visualizador de RA do Google na sua mesa.';
-        $('#ar-intro').showModal();
-        return;
-      }
-      await startCameraOverlay(dish);
+      console.warn('WebXR falhou, abrindo Modo Mesa Livre (Giroscópio + Sombra Real):', err);
+      await runGyroAR(dish);
     }
     return;
   }
-  if (/Android/i.test(navigator.userAgent) && launchSceneViewer()) return;
-  return nativeAR();
+  // Android sem WebXR (ou qualquer celular sem ARCore): abre Modo Mesa Livre com Giroscópio + Sombra Real
+  await runGyroAR(current);
 }
 async function nativeAR() {
   const dish = current;
@@ -534,7 +551,7 @@ const camDeskBtn = $('#ar-desk-cam');
 if (camDeskBtn) {
   camDeskBtn.onclick = () => {
     $('#ar-desktop').close();
-    startCameraOverlay(current);
+    runGyroAR(current);
   };
 }
 
