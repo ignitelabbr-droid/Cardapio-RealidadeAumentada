@@ -296,8 +296,8 @@ async function arSupport() {
   if (/Android/i.test(navigator.userAgent)) return 'sceneviewer';
   return 'none';
 }
-let arMode = 'none', arModule;
-const loadAR = () => (arModule ??= import('./ar.js'));
+let arMode = 'none', arModule, arMod = null;
+const loadAR = () => (arModule ??= import('./ar.js').then((m) => (arMod = m)));
 const arReady = arSupport().then((m) => { arMode = m; return m; });
 let arIntroSeen = false;
 try { arIntroSeen = sessionStorage.getItem('cardapio3d.arIntro') === '1'; } catch { /* sem storage */ }
@@ -337,29 +337,110 @@ async function startAR() {
   const mode = arMode;
   if (mode === 'webxr') {
     const dish = current;
-    const { startWebXR } = await loadAR();
+    const { startWebXR } = arMod || await loadAR();
     try {
       keepHash = true; closeDish(); keepHash = false;
       await startWebXR({ modelUrl: assetUrl(currentModel()), name: dish.name, onEnd: () => openDish(dish, { push: false }) });
     } catch (err) {
-      openDish(dish, { push: false });
       if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
-        toast('Libere a câmera para ver o prato na mesa');
+        openDish(dish, { push: false });
+        toast('Libere a permissão da câmera no navegador para ver o prato na mesa');
         return;
       }
-      console.warn('WebXR falhou, usando o visualizador do Android:', err);
-      arMode = 'sceneviewer';
-      toast('Abrindo a câmera do Android…');
-      await nativeAR();
+      console.warn('WebXR falhou, abrindo câmera interativa:', err);
+      await startCameraOverlay(dish);
     }
     return;
   }
   return nativeAR();
 }
 async function nativeAR() {
-  const m = await loadModelViewer();
-  if (m.canActivateAR) m.activateAR();
-  else toast('Seu celular não abriu a câmera. Tente pelo Chrome ou Safari.');
+  const dish = current;
+  try {
+    const m = await loadModelViewer();
+    if (m.canActivateAR) {
+      m.activateAR();
+      return;
+    }
+  } catch (err) {
+    console.warn('model-viewer AR indisponível:', err);
+  }
+  await startCameraOverlay(dish);
+}
+
+// Fallback universal: abre a câmera traseira via getUserMedia com o prato 3D por cima
+async function startCameraOverlay(dish) {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    openDish(dish, { push: false });
+    toast('Câmera bloqueada neste navegador. Abra o link HTTPS no Chrome ou Safari.');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false,
+    });
+  } catch (err) {
+    openDish(dish, { push: false });
+    if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
+      toast('Permissão da câmera negada. Libere a câmera nas configurações do navegador.');
+    } else if (err?.name === 'NotFoundError') {
+      toast('Nenhuma câmera encontrada neste aparelho.');
+    } else {
+      toast(`Não foi possível abrir a câmera (${err?.name || 'erro'}).`);
+    }
+    return;
+  }
+
+  keepHash = true; closeDish(); keepHash = false;
+  await loadViewer();
+
+  const wrap = document.createElement('div');
+  wrap.className = 'cam-ar';
+  wrap.innerHTML = `
+    <video class="cam-ar-video" autoplay playsinline muted></video>
+    <div class="cam-ar-stage"></div>
+    <div class="cam-ar-top">
+      <button type="button" class="cam-ar-close" aria-label="Fechar câmera">✕</button>
+      <p class="cam-ar-title"></p>
+    </div>
+    <p class="cam-ar-hint">Aponte para a mesa · arraste para girar e use dois dedos para ajustar o tamanho</p>
+  `;
+  wrap.querySelector('.cam-ar-title').textContent = dish.name;
+
+  const video = wrap.querySelector('.cam-ar-video');
+  video.srcObject = stream;
+  video.play().catch(() => {});
+
+  const camMv = el('model-viewer', {
+    src: assetUrl(currentModel()),
+    alt: `Modelo 3D de ${dish.name}`,
+    'camera-controls': true,
+    'touch-action': 'none',
+    'shadow-intensity': 1,
+    'shadow-softness': 0.9,
+    exposure: 1.05,
+    'environment-image': 'neutral',
+    'interaction-prompt': 'none',
+    'camera-orbit': '20deg 62deg auto',
+  });
+  wrap.querySelector('.cam-ar-stage').append(camMv);
+  document.body.append(wrap);
+
+  wrap.querySelector('.cam-ar-close').onclick = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    wrap.remove();
+    openDish(dish, { push: false });
+  };
+}
+
+const camDeskBtn = $('#ar-desk-cam');
+if (camDeskBtn) {
+  camDeskBtn.onclick = () => {
+    $('#ar-desktop').close();
+    startCameraOverlay(current);
+  };
 }
 
 function loadScript(src) {

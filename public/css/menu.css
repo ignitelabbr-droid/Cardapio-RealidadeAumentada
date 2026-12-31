@@ -188,6 +188,28 @@ dialog { color: var(--ink); }
 .media-3d model-viewer { width: 100%; height: 100%; --poster-color: transparent; }
 .media-3d model-viewer::part(default-ar-button) { display: none; }
 .media-3d iframe.sketchfab-frame { width: 100%; height: 100%; border: 0; display: block; }
+
+/* ---------- câmera AR fallback (getUserMedia + 3D por cima) ---------- */
+.cam-ar { position: fixed; inset: 0; z-index: 9999; background: #000; overflow: hidden; }
+.cam-ar-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cam-ar-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cam-ar-stage model-viewer { width: 100%; height: 100%; background: transparent; --poster-color: transparent; }
+.cam-ar-top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2;
+  display: flex; align-items: center; gap: 12px;
+  padding: calc(14px + env(safe-area-inset-top)) 16px 14px;
+  background: linear-gradient(180deg, rgb(0 0 0 / 65%), transparent);
+}
+.cam-ar-close {
+  width: 42px; height: 42px; border-radius: 999px; border: 1px solid rgb(255 255 255 / 25%);
+  background: rgb(14 11 9 / 72%); color: #fff; font-size: 18px; display: grid; place-items: center; cursor: pointer;
+}
+.cam-ar-title { margin: 0; color: #fff; font: 600 16px/1.2 var(--sans); text-shadow: 0 1px 4px rgb(0 0 0 / 60%); }
+.cam-ar-hint {
+  position: absolute; left: 16px; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 2;
+  margin: 0; padding: 10px 14px; border-radius: 12px; text-align: center;
+  background: rgb(14 11 9 / 72%); color: #f5efe6; font: 500 13px/1.35 var(--sans); pointer-events: none;
+}
 .round-btn {
   position: absolute; z-index: 2; width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center;
   background: rgb(14 11 9 / 70%); border: 1px solid var(--line-2); color: var(--ink);
